@@ -15,3 +15,5 @@ On a phone, drag on the battlefield to aim, use the on-screen buttons to move an
 Shell: unlimited, with the widest blast and up to 35 damage.
 Missile: 3 per match, faster, unaffected by wind and up to 55 damage, but with a smaller blast.
 Boomerang: 2 per match, curves back towards the shooter and does up to 45 damage.
+
+One thing I noticed while checking the controls: the Power + and − buttons and the ↑ / ↓ keys don't affect your shot, because holding to fire resets the power. I left them out above, and I can fix that if you like. 
