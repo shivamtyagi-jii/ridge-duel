@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ridge Duel</title>
+<meta name="claude:search" content="A two-player, turn-based artillery tank game. Aim, charge and fire shells, missiles or boomerangs over destructible hills with shifting wind.">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e8eef0;--ink:#172a3a;--btn:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101d29;--ink:#e8eef0;--btn:#1d3142;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101d29;--ink:#e8eef0;--btn:#1d3142;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 15px "Chakra Petch",system-ui,sans-serif;padding:12px}
+main{max-width:960px;margin:auto}
+h1{margin:0 0 8px;font-size:24px}
+canvas{width:100%;display:block;border:3px solid var(--ink);box-sizing:border-box;touch-action:none;cursor:crosshair}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+button{font:700 15px "Chakra Petch",system-ui,sans-serif;background:var(--btn);color:var(--ink);border:2px solid var(--ink);padding:10px 14px;touch-action:none;user-select:none;cursor:pointer}
+button.on{background:var(--ink);color:var(--bg)}
+#fire{background:#e8462f;color:#fff;flex:1}
+p{line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+<h1>Ridge Duel</h1>
+<canvas id="c" width="960" height="540" aria-label="Battlefield"></canvas>
+<nav>
+<button id="l">◀ Move</button><button id="r">Move ▶</button>
+<button id="dn">Power −</button><button id="up">Power +</button>
+<button data-w="0"></button><button data-w="1"></button><button data-w="2"></button>
+<button id="fire">Hold to fire</button><button id="new">New match</button>
+</nav>
+<p>Two players take turns on one device. Aim with the mouse (or drag on the field), then hold click, Space or the fire button and release to shoot. Player 1 moves with A and D, player 2 with ← and →. ↑ and ↓ change power, and 1, 2, 3 pick a weapon.</p>
+</main>
+<script>
+const $=s=>document.querySelector(s),c=$('#c'),g=c.getContext('2d'),W=960,H=540;
+const WEAPONS=[{n:'Shell',r:42,d:35},{n:'Missile',r:30,d:55},{n:'Boomerang',r:36,d:45}];
+let ground,tanks,turn,wind,shot,booms,charging,held={},winner;
+const rnd=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function reset(){
+  const p=rnd(0,9),q=rnd(0,9);
+  ground=Array.from({length:W},(_,x)=>370+70*Math.sin(x/130+p)+35*Math.sin(x/57+q));
+  tanks=[[110,'#e8462f',.8],[850,'#1f6fb2',2.34]].map(([x,col,a],i)=>({x,col,a,hp:100,fuel:120,power:55,w:0,ammo:[Infinity,3,2],name:'Player '+(i+1)}));
+  turn=0;shot=null;booms=[];charging=false;winner='';wind=rnd(-1,1);ui();
+}
+const me=()=>tanks[turn],ty=t=>ground[Math.round(t.x)];
+const busy=()=>shot||booms.length||winner;
+function ui(){
+  document.querySelectorAll('[data-w]').forEach(b=>{const i=+b.dataset.w,n=me().ammo[i];b.textContent=WEAPONS[i].n+(i?' ×'+n:'');b.className=me().w===i?'on':''});
+}
+function pick(i){if(!busy()&&me().ammo[i]>0){me().w=i;ui()}}
+function startCharge(){if(!busy()&&!charging){charging=true;me().power=15}}
+function fire(){
+  if(!charging)return;charging=false;
+  const t=me(),v=t.power*.17*(t.w===1?1.12:1),vx=Math.cos(t.a)*v;
+  shot={x:t.x+Math.cos(t.a)*26,y:ty(t)-14-Math.sin(t.a)*26,vx,vy:-Math.sin(t.a)*v,w:t.w,dir:Math.sign(vx),age:0,trail:[]};
+  t.ammo[t.w]--;
+}
+function explode(x,y){
+  const w=WEAPONS[shot.w];
+  for(let i=Math.max(0,x-w.r|0);i<Math.min(W,x+w.r);i++){
+    const dy=Math.sqrt(w.r*w.r-(i-x)**2)||0;
+    ground[i]=Math.min(530,ground[i]+Math.max(0,y+dy-Math.max(ground[i],y-dy)));
+  }
+  for(const t of tanks){const d=Math.hypot(t.x-x,ty(t)-8-y);if(d<w.r+16)t.hp=Math.max(0,t.hp-Math.round(w.d*Math.min(1,1.3-d/(w.r+16))))}
+  booms.push({x,y,r:w.r,t:1});shot=null;
+}
+function endTurn(){
+  const [a,b]=tanks;
+  if(!a.hp||!b.hp){winner=a.hp?'Player 1 wins':b.hp?'Player 2 wins':'Draw';return}
+  turn^=1;wind=clamp(wind+rnd(-.6,.6),-1,1);me().fuel=120;
+  if(!me().ammo[me().w])me().w=0;ui();
+}
+function step(){
+  const t=me();
+  if(!busy()){
+    const m=(held.right?1:0)-(held.left?1:0);
+    if(m&&t.fuel>0&&!charging){const nx=clamp(t.x+m,20,W-20);if(ty(t)-ground[Math.round(nx)]<4){t.fuel-=Math.abs(nx-t.x);t.x=nx}}
+    if(charging)t.power=Math.min(100,t.power+.8);
+    else t.power=clamp(t.power+((held.up?1:0)-(held.down?1:0))*.6,10,100);
+  }
+  if(shot){
+    const s=shot;
+    for(let i=0;i<3&&shot;i++){
+      const dt=1/3;s.age+=dt;
+      s.vx+=((s.w===1?0:wind*.045)-(s.w===2?s.dir*.13:0))*dt;s.vy+=.22*dt;
+      s.x+=s.vx*dt;s.y+=s.vy*dt;
+      const hit=tanks.some(k=>Math.hypot(k.x-s.x,ty(k)-8-s.y)<15&&(k!==t||s.age>15));
+      if(hit||(s.x>=0&&s.x<W&&s.y>=ground[s.x|0]))explode(s.x,s.y);
+      else if(s.x<-250||s.x>W+250||s.y>H){shot=null;endTurn()}
+    }
+    if(shot){s.trail.push([s.x,s.y]);if(s.trail.length>18)s.trail.shift()}
+  }
+  if(booms.length){booms.forEach(b=>b.t-=.035);booms=booms.filter(b=>b.t>0);if(!booms.length)endTurn()}
+}
+function text(s,x,y,size=18,align='left',col='#172a3a'){g.fillStyle=col;g.font=`700 ${size}px "Chakra Petch",sans-serif`;g.textAlign=align;g.fillText(s,x,y)}
+function dot(x,y,r,col){g.fillStyle=col;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function draw(){
+  const sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#8fc7d8');sky.addColorStop(1,'#f6dfb0');
+  g.fillStyle=sky;g.fillRect(0,0,W,H);dot(720,150,44,'#fff3c4');
+  g.fillStyle='#8a5a3b';g.beginPath();g.moveTo(0,H);ground.forEach((y,x)=>g.lineTo(x,y));g.lineTo(W,H);g.fill();
+  g.strokeStyle='#4f7d3a';g.lineWidth=7;g.beginPath();ground.forEach((y,x)=>g.lineTo(x,y+2));g.stroke();
+  tanks.forEach((t,i)=>{
+    const y=ty(t);
+    g.strokeStyle='#172a3a';g.lineWidth=7;g.beginPath();g.moveTo(t.x,y-14);g.lineTo(t.x+Math.cos(t.a)*26,y-14-Math.sin(t.a)*26);g.stroke();
+    dot(t.x,y-12,9,t.col);g.fillStyle=t.col;g.fillRect(t.x-17,y-12,34,9);
+    for(let k=-12;k<=12;k+=8)dot(t.x+k,y-2,4,'#172a3a');
+    const x=i?W-216:16;text(t.name+'  '+t.hp,x,28);
+    g.fillStyle='#fff';g.fillRect(x,36,200,10);g.fillStyle=t.col;g.fillRect(x,36,t.hp*2,10);
+    if(i===turn&&!winner){text('▼',t.x,y-44,18,'center',t.col);text(`Power ${Math.round(t.power)}   Fuel ${Math.max(0,Math.round(t.fuel))}`,x,68,15)}
+  });
+  text(`Wind ${wind<0?'◀':'▶'} ${Math.round(Math.abs(wind)*10)}`,W/2,28,18,'center');
+  if(shot){shot.trail.forEach((p,i)=>dot(p[0],p[1],i/6,'#fff'));dot(shot.x,shot.y,shot.w===1?4:6,shot.w===2?'#7a2f8f':'#172a3a')}
+  booms.forEach(b=>{g.globalAlpha=b.t;dot(b.x,b.y,b.r*(1.2-b.t*.4),'#e8462f');dot(b.x,b.y,b.r*.6*b.t,'#ffe27a');g.globalAlpha=1});
+  if(winner){g.fillStyle='#172a3ad0';g.fillRect(0,190,W,130);text(winner,W/2,255,48,'center','#fff');text('Press New match to play again',W/2,295,18,'center','#fff')}
+}
+function aim(e){
+  if(busy())return;const b=c.getBoundingClientRect(),t=me();
+  const dx=(e.clientX-b.left)*W/b.width-t.x,dy=ty(t)-14-(e.clientY-b.top)*H/b.height;
+  t.a=dy>0?Math.atan2(dy,dx):dx<0?Math.PI:0;
+}
+c.onpointermove=aim;
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);aim(e);if(e.pointerType==='mouse')startCharge()};
+c.onpointerup=e=>{if(e.pointerType==='mouse')fire()};
+function hold(el,on,off){el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);on()};el.onpointerup=el.onpointercancel=()=>{off();el.blur()}}
+for(const [id,k] of [['l','left'],['r','right'],['up','up'],['dn','down']])hold($('#'+id),()=>held[k]=true,()=>held[k]=false);
+hold($('#fire'),startCharge,fire);
+document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{pick(+b.dataset.w);b.blur()});
+$('#new').onclick=e=>{reset();e.target.blur()};
+function key(e,down){
+  const k=e.code;
+  if(k==='Space'){e.preventDefault();down?(!e.repeat&&startCharge()):fire();return}
+  if(k==='ArrowUp'||k==='ArrowDown'){e.preventDefault();held[k==='ArrowUp'?'up':'down']=down}
+  const move=turn?['ArrowLeft','ArrowRight']:['KeyA','KeyD'];
+  if(!down){if(k==='KeyA'||k==='ArrowLeft')held.left=false;if(k==='KeyD'||k==='ArrowRight')held.right=false;return}
+  if(k===move[0])held.left=true;if(k===move[1])held.right=true;
+  const n=['Digit1','Digit2','Digit3'].indexOf(k);if(n>=0)pick(n);
+}
+addEventListener('keydown',e=>key(e,true));addEventListener('keyup',e=>key(e,false));
+addEventListener('blur',()=>{held={};charging=false});
+reset();
+let last=0,acc=0;
+requestAnimationFrame(function loop(now){
+  acc+=Math.min(100,now-last);last=now;
+  while(acc>=16.7){step();acc-=16.7}
+  draw();requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>
